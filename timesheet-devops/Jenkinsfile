@@ -1,3 +1,4 @@
+```groovy
 pipeline {
 
     agent any
@@ -46,6 +47,51 @@ pipeline {
                 }
             }
         }
+
+        // Stage 1 : Analyse du code avec SonarQube
+        stage('SONARQUBE') {
+            environment {
+                SONAR_HOST_URL = 'http://192.168.50.4:9000/'
+                SONAR_AUTH_TOKEN = credentials('sonarqube')
+            }
+
+            steps {
+                dir('timesheet-devops') {
+                    echo 'Analyse de la qualite du code avec SonarQube'
+
+                    sh '''
+                        ./mvnw sonar:sonar \
+                        -Dsonar.projectKey=devops_git \
+                        -Dsonar.host.url=$SONAR_HOST_URL \
+                        -Dsonar.token=$SONAR_AUTH_TOKEN
+                    '''
+                }
+            }
+        }
+
+        // Stage 2 : Verification du Quality Gate
+        stage('Quality Gate Check') {
+            steps {
+                script {
+                    timeout(time: 3, unit: 'MINUTES') {
+
+                        def qg = waitForQualityGate()
+
+                        if (qg.status != 'OK') {
+
+                            echo "Le Quality Gate a echoue avec le statut : ${qg.status}"
+
+                            currentBuild.result = 'UNSTABLE'
+
+                        } else {
+
+                            echo "Felicitations ! Le Quality Gate est valide (statut : ${qg.status})."
+
+                        }
+                    }
+                }
+            }
+        }
     }
 
     post {
@@ -56,5 +102,10 @@ pipeline {
         failure {
             echo 'FAILURE : Une erreur est survenue !'
         }
+
+        unstable {
+            echo 'UNSTABLE : Le Quality Gate n est pas valide !'
+        }
     }
 }
+```
