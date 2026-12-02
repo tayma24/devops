@@ -4,12 +4,15 @@ pipeline {
 
     stages {
 
+        // 1. Checkout
         stage('Checkout') {
             steps {
                 echo 'Recuperation du projet depuis GitHub'
+                checkout scm
             }
         }
 
+        // 2. Preparation
         stage('Preparation') {
             steps {
                 dir('timesheet-devops') {
@@ -20,6 +23,7 @@ pipeline {
             }
         }
 
+        // 3. Build
         stage('Build') {
             steps {
                 dir('timesheet-devops') {
@@ -29,6 +33,7 @@ pipeline {
             }
         }
 
+        // 4. Test
         stage('Test') {
             steps {
                 dir('timesheet-devops') {
@@ -38,6 +43,7 @@ pipeline {
             }
         }
 
+        // 5. Package
         stage('Package') {
             steps {
                 dir('timesheet-devops') {
@@ -47,44 +53,47 @@ pipeline {
             }
         }
 
-        // Stage 1 : Analyse du code avec SonarQube
+        // 6. Analyse SonarQube
         stage('SONARQUBE') {
-            environment {
-                SONAR_HOST_URL = 'http://192.168.50.4:9000/'
-                SONAR_AUTH_TOKEN = credentials('sonarqube')
-            }
-
             steps {
                 dir('timesheet-devops') {
+
                     echo 'Analyse de la qualite du code avec SonarQube'
 
-                    sh '''
-                        ./mvnw sonar:sonar \
-                        -Dsonar.projectKey=devops_git \
-                        -Dsonar.host.url=$SONAR_HOST_URL \
-                        -Dsonar.token=$SONAR_AUTH_TOKEN
-                    '''
+                    withSonarQubeEnv('SonarQube') {
+
+                        sh '''
+                            ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                            -Dsonar.projectKey=devops_git \
+                            -Dsonar.projectName=timesheet-devops \
+                            -Dsonar.host.url=$SONAR_HOST_URL \
+                            -Dsonar.token=$SONAR_AUTH_TOKEN
+                        '''
+                    }
                 }
             }
         }
 
-        // Stage 2 : Verification du Quality Gate
+        // 7. Verification du Quality Gate
         stage('Quality Gate Check') {
+
             steps {
+
                 script {
+
                     timeout(time: 3, unit: 'MINUTES') {
 
                         def qg = waitForQualityGate()
 
                         if (qg.status != 'OK') {
 
-                            echo "Le Quality Gate a echoue avec le statut : ${qg.status}"
+                            echo "Le Quality Gate a echoue : ${qg.status}"
 
                             currentBuild.result = 'UNSTABLE'
 
                         } else {
 
-                            echo "Felicitations ! Le Quality Gate est valide (statut : ${qg.status})."
+                            echo "Felicitations ! Quality Gate valide : ${qg.status}"
 
                         }
                     }
@@ -93,7 +102,9 @@ pipeline {
         }
     }
 
+    // Actions apres execution
     post {
+
         success {
             echo 'SUCCESS : Pipeline executee avec succes !'
         }
